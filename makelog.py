@@ -10,7 +10,8 @@
 #  Latitude (deg), 0.000000
 #
 import csv
-import sys
+import argparse
+import pandas as pd
 from datetime import datetime
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
@@ -77,18 +78,21 @@ def convert_value(value, title, fmt):
     except Exception:
         return value  # fallback to original string if conversion fails
 
-def main():
-    if len(sys.argv) < 3:
-        print("Usage: python3 makelog.py <input.csv> <output.xlsx>")
-        sys.exit(1)
-
-    csv_file = sys.argv[1]
-    xlsx_file = sys.argv[2]
+def create_xlsx(input_csv, output_xlsx, start = None, end = None):
     selected_columns, column_formats = read_columns_file()
     column_widths = {col: len(col) for col in selected_columns}  # start with header length
 
+    if start:
+        start_date = datetime.strptime(start, '%Y-%m-%d %H:%M:%S')
+    else:
+        start_date = None
+    if end:
+        end_date = datetime.strptime(end, '%Y-%m-%d %H:%M:%S')
+    else:
+        end_date = None
+
     try:
-        with open(csv_file, mode='r', newline='', encoding='utf-8') as f:
+        with open(input_csv, mode='r', newline='', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for i, _ in enumerate(reader.fieldnames):
                 reader.fieldnames[i] = reader.fieldnames[i].replace('deg C', 'deg F')
@@ -113,13 +117,25 @@ def main():
 
             # Process rows
             for row in reader:
+                include_row = True
                 output_row = []
                 for col in selected_columns:
                     raw = row[col]
+                    if (col == 'GPS Date & Time'):
+                        if len(raw) > 18:
+                            time_stamp = datetime.strptime(raw, '%Y-%m-%d %H:%M:%S')
+                            if start_date and time_stamp < start_date:
+                                include_row = False
+                            if end_date and time_stamp > end_date:
+                                include_row = False
+                        else:
+                            include_row = False
+
                     fmt = column_formats.get(col)
                     value = convert_value(raw, col, fmt)
                     output_row.append(value)
-                ws.append(output_row)
+                if include_row:
+                    ws.append(output_row)
 
                 # Update max width for column sizing
                 for i, val in enumerate(output_row):
@@ -138,13 +154,25 @@ def main():
                         for cell in row:
                             cell.number_format = fmt
 
-            wb.save(xlsx_file)
-            print(f"\n✅ Output written to {xlsx_file}")
+            wb.save(output_xlsx)
+            print(f"\n✅ Output written to {output_xlsx}")
 
     except FileNotFoundError:
-        print(f"Error: File '{csv_file}' not found.")
-    except Exception as e:
-        print(f"An error occurred: {e}")
+        print(f"Error: File '{output_xlsx}' not found.")
+    # except Exception as e:
+    #     print(f"An error occurred: {e}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Convert Dynon CSV file to XLSX with optional date filtering.")
+    parser.add_argument("input_csv", help="Path to input Dynon CSV file")
+    parser.add_argument("output_xlsx", help="Path to output XLSX file")
+    parser.add_argument("--start", help="Start date/time (YYYY-MM-DD HH:MM:SS)", default=None)
+    parser.add_argument("--end", help="End date/time (YYYY-MM-DD HH:MM:SS)", default=None)
+
+    args = parser.parse_args()
+
+    create_xlsx(args.input_csv, args.output_xlsx, args.start, args.end)
 
 if __name__ == "__main__":
     main()
